@@ -1,0 +1,215 @@
+*rex.txt*  Neovim integration for the Rex terminal multiplexer
+
+==============================================================================
+CONTENTS                                                            *rex*
+
+  1. Introduction ........................... |rex-introduction|
+  2. Requirements ........................... |rex-requirements|
+  3. Setup .................................. |rex-setup|
+  4. Keymaps ................................ |rex-keymaps|
+  5. Navigation ............................. |rex-navigation|
+  6. Splits ................................. |rex-splits|
+  7. Tabs ................................... |rex-tabs|
+  8. Commands ............................... |rex-commands|
+  9. Lua API ................................ |rex-api|
+ 10. Rex configuration ...................... |rex-rex-config|
+ 11. Health ................................. |rex-health|
+
+==============================================================================
+1. Introduction                                             *rex-introduction*
+
+rex.nvim connects Neovim splits to Rex panes (blocks) and Rex tabs (windows).
+When a Neovim split exists in the requested direction, navigation stays inside
+Neovim. At the edge, and only while running inside Rex, the plugin calls
+`rex focus`.
+
+Rex sets `REX_BLOCK` (and `REX_BIN_DIR`) in every Rex terminal. The CLI
+infers your session from `REX_BLOCK`. `REX_SESSION` and `REX_SERVER` are
+optional overrides for scripts and non-default servers; they are not injected
+into every terminal.
+
+==============================================================================
+2. Requirements                                             *rex-requirements*
+
+- Neovim >= 0.9
+- `rex` on PATH for Rex pane, split, and tab commands
+
+Neovim split navigation works outside Rex and when `rex` is missing.
+
+==============================================================================
+3. Setup                                                           *rex-setup*
+
+The plugin loads automatically and installs default keymaps. Override them
+with: >lua
+
+  require("rex").setup({
+    disable_default_keybindings = false,
+    keybindings = {
+      left = "<C-h>",
+      down = "<C-j>",
+      up = "<C-k>",
+      right = "<C-l>",
+      previous = "<C-\\>",
+      next = false,
+    },
+    terminal_mode = true,
+    wrap = false,
+    disable_when_zoomed = false,
+    cwd = "current",
+    split_ratio = nil,
+    split_focus = true,
+    tab_focus = true,
+    notify = true,
+    rex_cmd = "rex",
+  })
+<
+`keybindings = false` is an alias for `disable_default_keybindings = true`.
+`cwd` may be `"current"`, `"buffer"`, or `false`.
+
+==============================================================================
+4. Keymaps                                                       *rex-keymaps*
+
+Default maps:
+
+  <C-h>     left       (normal and terminal mode)
+  <C-j>     down       (normal and terminal mode)
+  <C-k>     up         (normal and terminal mode)
+  <C-l>     right      (normal and terminal mode)
+  <C-\>     previous   (normal mode only; preserves `<C-\><C-n>` in terminal)
+
+==============================================================================
+5. Navigation                                                 *rex-navigation*
+
+Directions: left, down, up, right, previous, next.
+
+Floating windows and command-line windows are ignored: navigation does not
+move and does not call Rex.
+
+If `disable_when_zoomed` is true and `rex api call -s <target> session.view`
+reports that the current block is zoomed (`tiled_zoomed_block_id` or
+`zoomed_block_id`), edge navigation stays inside Neovim.
+
+`rex focus` directions are `left`, `right`, `up`, `down`, `next`, and `prev`.
+`--wrap` is passed only when `wrap = true`.
+
+==============================================================================
+6. Splits                                                         *rex-splits*
+
+Splits use: >bash
+
+  rex split --split=right|left|above|below [--ratio PCT] [--cwd DIR]
+            [--focus=false] [--label TEXT] [--block BLOCK] [--window WINDOW]
+            [--json] [-- COMMAND...]
+<
+`:RexSplitUp` maps to `--split=above`. `:RexSplitDown` maps to `--split=below`.
+
+==============================================================================
+7. Tabs                                                             *rex-tabs*
+
+New tabs use `rex window new`, not `rex run`. `rex run` without `--split` also
+creates a window, but `rex window new` is the dedicated window command and
+accepts a window LABEL.
+
+Related commands: `rex window ls`, `rex window inspect`, `rex window focus`,
+`rex window close`, `rex window rename`.
+
+==============================================================================
+8. Commands                                                     *rex-commands*
+
+                                                          *:RexNavigateLeft*
+:RexNavigateLeft        Navigate left.
+                                                          *:RexNavigateDown*
+:RexNavigateDown        Navigate down.
+                                                            *:RexNavigateUp*
+:RexNavigateUp          Navigate up.
+                                                         *:RexNavigateRight*
+:RexNavigateRight       Navigate right.
+                                                      *:RexNavigatePrevious*
+:RexNavigatePrevious    Previous Neovim split or `rex focus prev`.
+                                                          *:RexNavigateNext*
+:RexNavigateNext        Next Neovim split or `rex focus next`.
+
+                                                                  *:RexSplit*
+:RexSplit [{direction}] [{flags}] [-- {cmd}...]
+                        Split the current Rex pane. Direction defaults to
+                        right. Flags: --ratio, --cwd, --label, --focus=false.
+
+                                                             *:RexSplitRight*
+:RexSplitRight          Split right.
+                                                              *:RexSplitLeft*
+:RexSplitLeft           Split left.
+                                                             *:RexSplitAbove*
+:RexSplitAbove          Split above.
+                                                                *:RexSplitUp*
+:RexSplitUp             Split above.
+                                                             *:RexSplitBelow*
+:RexSplitBelow          Split below.
+                                                              *:RexSplitDown*
+:RexSplitDown           Split below.
+
+                                                                 *:RexNewTab*
+:RexNewTab [{label}] [{flags}] [-- {cmd}...]
+                        Create a Rex window with `rex window new`.
+
+                                                                *:RexTabNext*
+:RexTabNext             `rex window focus next --wrap`
+                                                                *:RexTabPrev*
+:RexTabPrev             `rex window focus prev --wrap`
+                                                            *:RexTabPrevious*
+:RexTabPrevious         Same as |:RexTabPrev|.
+                                                              *:RexTabFocus*
+:RexTabFocus [{window}] Focus a window by id, label, or position.
+                                                              *:RexTabClose*
+:RexTabClose [{window}] Close a window. Defaults to the current window.
+                                                             *:RexTabRename*
+:RexTabRename {label}   Rename the current window.
+                                                                *:RexWindows*
+:RexWindows             List windows with `rex window ls --json`.
+
+                                                                   *:RexZoom*
+:RexZoom                Toggle zoom with `rex zoom`.
+                                                                 *:RexZoomOn*
+:RexZoomOn              `rex zoom --on`
+                                                                *:RexZoomOff*
+:RexZoomOff             `rex zoom --off`
+                                                              *:RexClosePane*
+:RexClosePane [{block}] Close a block with `rex block close` (default: current).
+                                                              *:RexFocusPane*
+:RexFocusPane [{block}] `rex block focus`
+                                                                 *:RexStatus*
+:RexStatus              Show Rex environment variables.
+
+==============================================================================
+9. Lua API                                                           *rex-api*
+
+>lua
+  local rex = require("rex")
+  rex.setup({...})
+  rex.navigate("left")
+  rex.split("below", { ratio = 30, command = { "tail", "-f", "app.log" } })
+  rex.new_tab("logs")
+  rex.zoom()
+<
+See README.md for the full API list.
+
+==============================================================================
+10. Rex configuration                                         *rex-rex-config*
+
+Copy `examples/rex-init.lua` to `~/.config/rex/init.lua` and run: >bash
+
+  rex config reload
+<
+Default Rex shortcuts do not bind Ctrl-h/j/k/l or Ctrl-\, so those keys reach
+Neovim automatically. The companion file uses `rex.bind(key, fn)` returning
+`false` when Neovim is the foreground process (passing the key through) and
+calling `rex.session.focus_direction` / `focus_previous_pane` otherwise.
+
+==============================================================================
+11. Health                                                         *rex-health*
+
+:checkhealth rex
+
+Reports Neovim version, whether `rex` is executable, Rex environment
+variables, and whether `rex session inspect --json` can reach the server.
+
+vim:tw=78:ts=8:ft=help:norl:

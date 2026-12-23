@@ -1,0 +1,437 @@
+#!/usr/bin/env python3
+"""Mock `rex` CLI for rex.nvim tests.
+
+Records every invocation, validates subcommands and flags against the official
+Rex CLI reference, and simulates documented JSON outputs plus exit codes 2, 3,
+and 4.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+
+def log_invocation(argv: list[str]) -> None:
+    log_path = os.environ.get("REX_MOCK_LOG")
+    if not log_path:
+        return
+    record = {
+        "argv": argv,
+        "cwd": os.getcwd(),
+        "env": {
+            "REX_SESSION": os.environ.get("REX_SESSION"),
+            "REX_BLOCK": os.environ.get("REX_BLOCK"),
+            "REX_SERVER": os.environ.get("REX_SERVER"),
+            "REX_CLIENT": os.environ.get("REX_CLIENT"),
+            "PATH": os.environ.get("PATH"),
+        },
+    }
+    path = Path(log_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(record) + "\n")
+
+
+def fail(code: int, message: str) -> None:
+    sys.stderr.write(message + "\n")
+    raise SystemExit(code)
+
+
+def parse_flags(
+    args: list[str],
+    value_flags: set[str],
+    bool_flags: set[str],
+    allow_dashdash: bool = False,
+) -> tuple[dict[str, str | bool], list[str], list[str]]:
+    """Validate flags against a subcommand's documented flag set."""
+    flags: dict[str, str | bool] = {}
+    positionals: list[str] = []
+    command: list[str] = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--":
+            if not allow_dashdash:
+                fail(2, "Error: unexpected -- separator")
+            command = args[i + 1 :]
+            break
+        if arg.startswith("-") and arg != "-":
+            if "=" in arg:
+                name, value = arg.split("=", 1)
+                if name in value_flags:
+                    flags[name] = value
+                elif name in bool_flags:
+                    if value not in {"true", "false"}:
+                        fail(2, f"Error: invalid boolean value for {name}: {value}")
+                    flags[name] = value == "true"
+                else:
+                    fail(2, f"Error: unknown flag: {name}")
+            elif arg in value_flags:
+                if i + 1 >= len(args):
+                    fail(2, f"Error: flag needs an argument: {arg}")
+                flags[arg] = args[i + 1]
+                i += 1
+            elif arg in bool_flags:
+                flags[arg] = True
+            else:
+                fail(2, f"Error: unknown flag: {arg}")
+        else:
+            positionals.append(arg)
+        i += 1
+    return flags, positionals, command
+
+
+def emit(payload, is_json: bool, text: str) -> None:
+    if is_json:
+        json.dump(payload, sys.stdout)
+        sys.stdout.write("\n")
+    else:
+        sys.stdout.write(text)
+        if not text.endswith("\n"):
+            sys.stdout.write("\n")
+
+
+def main() -> None:
+    argv = sys.argv[1:]
+    log_invocation(argv)
+
+    forced = os.environ.get("REX_MOCK_EXIT")
+    if forced:
+        code = int(forced)
+        messages = {
+            2: "Error: invalid command line",
+            3: 'Error: target "missing" was not found',
+            4: "Error: the server could not be reached",
+        }
+        fail(code, messages.get(code, f"Error: mock exit {code}"))
+
+    if not argv:
+        fail(2, "Error: missing command")
+
+    cmd = argv[0]
+    rest = argv[1:]
+
+    if cmd == "focus":
+        flags, pos, _ = parse_flags(
+            rest,
+            value_flags={"-s", "--session", "-w", "--window"},
+            bool_flags={"--wrap"},
+        )
+        if len(pos) != 1:
+            fail(2, "Error: rex focus expects exactly 1 target or direction")
+        emit({"ok": True, "target": pos[0]}, False, "focused")
+        return
+
+    if cmd == "split":
+        flags, pos, _ = parse_flags(
+            rest,
+            value_flags={
+                "--split",
+                "--ratio",
+                "-b",
+                "--block",
+                "-s",
+                "--session",
+                "-w",
+                "--window",
+                "-H",
+                "--host",
+                "-c",
+                "--cwd",
+                "--shell",
+                "--env",
+                "--label",
+            },
+            bool_flags={"--keep-open", "--interactive", "--focus", "--json", "--wait"},
+            allow_dashdash=True,
+        )
+        if pos:
+            fail(2, f"Error: unexpected positional arguments for rex split: {pos}")
+        split_dir = flags.get("--split", "right")
+        if split_dir not in {"right", "left", "above", "below"}:
+            fail(2, f"Error: invalid --split direction: {split_dir}")
+        # Real `rex split --json` returns `anchor_id` (not `anchor_block_id`).
+        payload = {
+            "anchor_id": os.environ.get("REX_BLOCK", "block:anchor"),
+            "block_ids": ["block:split-created"],
+            "split_ids": ["split:created"],
+            "revision": 2,
+        }
+        emit(payload, bool(flags.get("--json")), "block:split-created")
+        return
+
+    if cmd == "run":
+        flags, _, _ = parse_flags(
+            rest,
+            value_flags={
+                "--split",
+                "--ratio",
+                "-b",
+                "--block",
+                "-s",
+                "--session",
+                "-w",
+                "--window",
+                "-H",
+                "--host",
+                "-c",
+                "--cwd",
+                "--shell",
+                "--env",
+                "--label",
+            },
+            bool_flags={"--keep-open", "--interactive", "--focus", "--json", "--wait"},
+            allow_dashdash=True,
+        )
+        payload = {
+            "block_ids": ["block:run-created"],
+            "window_id": "window:run-created",
+        }
+        emit(payload, bool(flags.get("--json")), "block:run-created")
+        return
+
+    if cmd == "zoom":
+        flags, pos, _ = parse_flags(
+            rest,
+            value_flags={"-b", "--block", "-s", "--session", "-w", "--window"},
+            bool_flags={"--on", "--off"},
+        )
+        if flags.get("--on") and flags.get("--off"):
+            fail(2, "Error: --on and --off cannot be used together")
+        if len(pos) > 1:
+            fail(2, "Error: rex zoom accepts at most 1 block")
+        emit({"ok": True}, False, "zoomed")
+        return
+
+    if cmd == "window":
+        if not rest:
+            fail(2, "Error: missing window subcommand")
+        sub = rest[0]
+        sub_args = rest[1:]
+        if sub == "new":
+            flags, pos, _ = parse_flags(
+                sub_args,
+                value_flags={
+                    "-s",
+                    "--session",
+                    "-H",
+                    "--host",
+                    "-c",
+                    "--cwd",
+                    "--shell",
+                    "--env",
+                },
+                bool_flags={"--keep-open", "--interactive", "--focus", "--json"},
+                allow_dashdash=True,
+            )
+            if len(pos) > 1:
+                fail(2, f"Error: rex window new accepts at most 1 label, got {pos}")
+            payload = {
+                "window_id": "window:created",
+                "block_ids": ["block:tab-created"],
+            }
+            emit(payload, bool(flags.get("--json")), "window:created")
+            return
+        if sub == "ls":
+            flags, pos, _ = parse_flags(
+                sub_args,
+                value_flags={"-s", "--session"},
+                bool_flags={"-A", "--all", "--json", "-q", "--quiet", "--short"},
+            )
+            if pos:
+                fail(2, f"Error: unexpected positional args: {pos}")
+            payload = {
+                "windows": [
+                    {"window_id": "window:current", "label": "editor"},
+                    {"window_id": "window:logs", "label": "logs"},
+                ]
+            }
+            emit(payload, bool(flags.get("--json")), "window:current\nwindow:logs")
+            return
+        if sub == "inspect":
+            flags, pos, _ = parse_flags(
+                sub_args,
+                value_flags={"-s", "--session"},
+                bool_flags={"--json"},
+            )
+            if len(pos) > 1:
+                fail(2, "Error: rex window inspect accepts at most 1 window")
+            payload = {
+                "window_id": "window:current",
+                "label": "editor",
+                "focused_block_id": os.environ.get("REX_BLOCK", "block:current"),
+            }
+            emit(payload, bool(flags.get("--json")), "window:current")
+            return
+        if sub == "focus":
+            flags, pos, _ = parse_flags(
+                sub_args,
+                value_flags={"-s", "--session"},
+                bool_flags={"--wrap"},
+            )
+            if len(pos) > 1:
+                fail(2, "Error: rex window focus accepts at most 1 target")
+            emit({"ok": True, "subcommand": sub}, False, sub)
+            return
+        if sub == "close":
+            flags, pos, _ = parse_flags(
+                sub_args,
+                value_flags={"-s", "--session"},
+                bool_flags=set(),
+            )
+            if not pos:
+                fail(2, "Error: rex window close requires at least 1 window")
+            emit({"ok": True, "subcommand": sub}, False, sub)
+            return
+        if sub == "rename":
+            flags, pos, _ = parse_flags(
+                sub_args,
+                value_flags={"-s", "--session"},
+                bool_flags=set(),
+            )
+            if len(pos) not in {1, 2}:
+                fail(2, "Error: rex window rename expects [WINDOW] LABEL")
+            emit({"ok": True, "subcommand": sub}, False, sub)
+            return
+        fail(2, f"Error: unknown window subcommand {sub}")
+
+    if cmd == "block":
+        if not rest:
+            fail(2, "Error: missing block subcommand")
+        sub = rest[0]
+        sub_args = rest[1:]
+        if sub == "close":
+            flags, pos, _ = parse_flags(
+                sub_args,
+                value_flags={"-s", "--session", "-w", "--window"},
+                bool_flags=set(),
+            )
+            if not pos:
+                fail(2, "Error: rex block close requires at least 1 block")
+            emit({"ok": True}, False, "closed")
+            return
+        if sub == "focus":
+            flags, pos, _ = parse_flags(
+                sub_args,
+                value_flags={"-s", "--session", "-w", "--window"},
+                bool_flags=set(),
+            )
+            if len(pos) > 1:
+                fail(2, "Error: rex block focus accepts at most 1 block")
+            emit({"ok": True}, False, "focused")
+            return
+        if sub == "inspect":
+            flags, pos, _ = parse_flags(
+                sub_args,
+                value_flags={"-s", "--session", "-w", "--window"},
+                bool_flags={"--json"},
+            )
+            if len(pos) > 1:
+                fail(2, "Error: rex block inspect accepts at most 1 block")
+            payload = {
+                "block_id": os.environ.get("REX_BLOCK", "block:current"),
+                "label": "editor",
+            }
+            emit(payload, bool(flags.get("--json")), os.environ.get("REX_BLOCK", "block:current"))
+            return
+        if sub == "zoom":
+            flags, pos, _ = parse_flags(
+                sub_args,
+                value_flags={"-b", "--block", "-s", "--session", "-w", "--window"},
+                bool_flags={"--on", "--off"},
+            )
+            if len(pos) > 1:
+                fail(2, "Error: rex block zoom accepts at most 1 block")
+            emit({"ok": True}, False, "zoomed")
+            return
+        fail(2, f"Error: unknown block subcommand {sub}")
+
+    if cmd == "session":
+        if not rest:
+            fail(2, "Error: missing session subcommand")
+        sub = rest[0]
+        sub_args = rest[1:]
+        if sub == "inspect":
+            # `rex session inspect [SESSION]` does NOT accept `-s` / `--session`!
+            flags, pos, _ = parse_flags(
+                sub_args,
+                value_flags=set(),
+                bool_flags={"--json"},
+            )
+            if len(pos) > 1:
+                fail(2, "Error: rex session inspect accepts at most 1 session")
+            payload = {
+                "session_id": os.environ.get("REX_SESSION", "session:current"),
+                "label": "work",
+            }
+            emit(payload, bool(flags.get("--json")), payload["session_id"])
+            return
+        fail(2, f"Error: unknown session subcommand {sub}")
+
+    if cmd == "api":
+        if len(rest) >= 1 and rest[0] == "call":
+            flags, pos, _ = parse_flags(
+                rest[1:],
+                value_flags={"-s", "--session"},
+                bool_flags=set(),
+            )
+            if not pos:
+                fail(2, "Error: rex api call requires METHOD")
+            method = pos[0]
+            if method == "session.view":
+                # `session.view` requires session attachment via `-s`/`--session`
+                # or a `session_id` in ARGS.
+                if "-s" not in flags and "--session" not in flags and len(pos) < 2:
+                    fail(2, "Error: session.view requires --session or session_id")
+                bad_json = os.environ.get("REX_MOCK_BAD_JSON") == "1"
+                if bad_json:
+                    sys.stdout.write("{not valid json\n")
+                    return
+                zoom_mode = os.environ.get("REX_MOCK_ZOOMED", "")
+                block = os.environ.get("REX_BLOCK", "block:current")
+                tiled_zoom = block if zoom_mode in {"1", "tiled"} else None
+                float_zoom = block if zoom_mode == "floating" else None
+                if zoom_mode == "active_window_id":
+                    payload = {
+                        "revision": 3,
+                        "active_window_id": "window:current",
+                        "windows": [
+                            {
+                                "window_id": "window:other",
+                                "tiled_zoomed_block_id": None,
+                                "zoomed_block_id": None,
+                            },
+                            {
+                                "window_id": "window:current",
+                                "tiled_zoomed_block_id": None,
+                                "zoomed_block_id": block,
+                            },
+                        ],
+                    }
+                else:
+                    payload = {
+                        "revision": 3,
+                        "windows": [
+                            {
+                                "window_id": "window:current",
+                                "active": True,
+                                "focused_block_id": block,
+                                "tiled_zoomed_block_id": tiled_zoom,
+                                "zoomed_block_id": float_zoom,
+                            }
+                        ],
+                    }
+                json.dump(payload, sys.stdout)
+                sys.stdout.write("\n")
+                return
+            fail(2, f"Error: unknown API method {method}")
+        fail(2, "Error: unknown api subcommand")
+
+    fail(2, f"Error: unknown command {cmd}")
+
+
+if __name__ == "__main__":
+    main()
