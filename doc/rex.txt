@@ -23,8 +23,10 @@ When a Neovim split exists in the requested direction, navigation stays inside
 Neovim. At the edge, and only while running inside Rex, the plugin calls
 `rex focus`.
 
-Rex sets `REX_BLOCK` and `REX_SERVER` in every Rex terminal. The CLI also uses
-`REX_SESSION` when a session is omitted.
+Rex sets `REX_BLOCK` (and `REX_BIN_DIR`) in every Rex terminal. The CLI
+infers your session from `REX_BLOCK`. `REX_SESSION` and `REX_SERVER` are
+optional overrides for scripts and non-default servers; they are not injected
+into every terminal.
 
 ==============================================================================
 2. Requirements                                             *rex-requirements*

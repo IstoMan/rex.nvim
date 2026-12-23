@@ -153,8 +153,9 @@ def main() -> None:
         split_dir = flags.get("--split", "right")
         if split_dir not in {"right", "left", "above", "below"}:
             fail(2, f"Error: invalid --split direction: {split_dir}")
+        # Real `rex split --json` returns `anchor_id` (not `anchor_block_id`).
         payload = {
-            "anchor_block_id": os.environ.get("REX_BLOCK", "block:anchor"),
+            "anchor_id": os.environ.get("REX_BLOCK", "block:anchor"),
             "block_ids": ["block:split-created"],
             "split_ids": ["split:created"],
             "revision": 2,

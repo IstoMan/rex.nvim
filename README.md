@@ -4,7 +4,7 @@ Seamless Neovim integration for [Rex](https://www.superlogical.com/rex), Superlo
 
 Move between Neovim splits and Rex panes with the same keys, split Rex panes from Neovim, and create or manage Rex tabs without leaving the editor. The experience follows the same model as `vim-tmux-navigator`, `nvim-tmux-navigation`, `tmux.nvim`, and `smart-splits.nvim`.
 
-Rex organizes work as a **session** of **windows** (tabs). Each window holds a layout of **blocks** (panes). Inside a Rex terminal, Rex sets `REX_BLOCK` and `REX_SERVER`. The CLI also consults `REX_SESSION` when a session target is omitted.
+Rex organizes work as a **session** of **windows** (tabs). Each window holds a layout of **blocks** (panes). Inside a Rex terminal, Rex sets `REX_BLOCK` (and `REX_BIN_DIR`). The CLI infers your session from `REX_BLOCK`. `REX_SESSION` and `REX_SERVER` are optional overrides — useful for scripts and non-default servers — and are not injected into every terminal.
 
 ## Requirements
 
@@ -192,6 +192,18 @@ make test
 ```
 
 The suite runs luacheck, loads every Lua module (and `examples/rex-init.lua`), and executes headless Neovim tests against a strict mock `rex` binary that validates subcommands and flags. It covers split layouts, terminal mode, tabpages, edge navigation, split/tab flags and quoted commands, keymaps, floating windows, zoom state, missing `rex`, exit codes 3 and 4, and `:checkhealth rex`.
+
+### Live integration tests
+
+When the real `rex` CLI is installed, run end-to-end tests against a temporary local Rex server:
+
+```bash
+make test-live
+# or
+./scripts/test-live.sh
+```
+
+This starts an isolated Rex server on a temp socket/state dir, creates a throwaway session, verifies the environment variables Rex sets inside a real terminal block, validates `examples/rex-init.lua` with `rex config check`, smokes Neovim inside a Rex block, then runs `tests/live.lua` (splits, navigation with live focus changes, tabs, zoom/`session.view` JSON, pane close/focus, user commands). The mock suite above stays fully offline.
 
 ## License
 

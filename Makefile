@@ -1,7 +1,10 @@
-.PHONY: test lint syntax
+.PHONY: test test-live lint syntax
 
 test:
 	./scripts/test.sh
+
+test-live:
+	./scripts/test-live.sh
 
 lint:
 	luacheck lua plugin tests

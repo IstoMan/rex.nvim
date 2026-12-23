@@ -10,7 +10,7 @@ luacheck lua plugin tests --no-color
 echo "==> Lua load check"
 nvim --headless -u NONE -i NONE \
   --cmd "set runtimepath+=$ROOT" \
-  -c "lua local files = vim.fn.glob('lua/rex/*.lua', false, true); vim.list_extend(files, {'plugin/rex.lua', 'examples/rex-init.lua', 'tests/minimal_init.lua', 'tests/run.lua'}); for _, f in ipairs(files) do local chunk, err = loadfile(f); if not chunk then error(f .. ': ' .. tostring(err)) end end" \
+  -c "lua local files = vim.fn.glob('lua/rex/*.lua', false, true); vim.list_extend(files, {'plugin/rex.lua', 'examples/rex-init.lua', 'tests/minimal_init.lua', 'tests/run.lua', 'tests/live.lua'}); for _, f in ipairs(files) do local chunk, err = loadfile(f); if not chunk then error(f .. ': ' .. tostring(err)) end end" \
   -c "qa!"
 
 echo "==> headless test suite"
